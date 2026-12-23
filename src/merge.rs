@@ -258,7 +258,9 @@ fn api(call: GhCall) -> Option<Merge> {
         }
         (Via::GraphQl, None, None, auto)
     } else {
-        let parts: Vec<&str> = path.split('/').collect();
+        // GitHub takes a query string on these routes, so it is not part of the path.
+        let route = path.split(['?', '#']).next().unwrap_or(path);
+        let parts: Vec<&str> = route.split('/').collect();
         let (owner, repo, number, auto) = match parts.as_slice() {
             ["repos", owner, repo, "pulls", number, "merge"] => (owner, repo, number, false),
             // Claude Code cloud sessions turn on auto-merge with this route.

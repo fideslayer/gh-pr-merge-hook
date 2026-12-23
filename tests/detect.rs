@@ -129,3 +129,12 @@ fn finds_the_cloud_session_auto_merge_route() {
     assert!(found[0].auto);
     assert!(detect("gh api -X DELETE repos/o/r/pulls/5/ccr/auto_merge").is_empty());
 }
+
+#[test]
+fn finds_a_rest_merge_with_a_query_string() {
+    for route in ["merge?merge_method=squash", "ccr/auto_merge?x=1", "merge#x"] {
+        let found = detect(&format!("gh api -X PUT 'repos/o/r/pulls/5/{route}'"));
+        assert_eq!(found.len(), 1, "{route}");
+        assert_eq!(found[0].pr.as_deref(), Some("5"), "{route}");
+    }
+}
