@@ -39,40 +39,40 @@ const WRAPPERS: [&str; 21] = [
 /// Wrappers that also take a whole script as one quoted argument.
 const SCRIPT_TAKERS: [&str; 6] = ["flock", "nix", "nix-shell", "ssh", "su", "watch"];
 
-/// `None` when the script cannot be parsed, so its `gh` calls are unknown.
-pub(crate) fn gh_calls(script: &str) -> Option<Vec<GhCall>> {
+pub(crate) fn gh_calls(script: &str) -> Vec<GhCall> {
     let mut calls = Vec::new();
-    scan(script, &mut None, &mut calls)?;
-    Some(calls)
+    scan(script, &mut None, &mut calls);
+    calls
 }
 
-fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) -> Option<()> {
+fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_bash::LANGUAGE.into())
         .expect("bundled bash grammar matches tree-sitter");
-    let tree = parser.parse(script, None)?;
+    let Some(tree) = parser.parse(script, None) else {
+        return;
+    };
     // An explicit stack: a long `a && b && ...` chain nests deeply.
     let mut stack = vec![tree.root_node()];
     while let Some(node) = stack.pop() {
         match node.kind() {
-            "command" => command(node, script, cd, calls)?,
+            "command" => command(node, script, cd, calls),
             "heredoc_body" if feeds_shell(node.parent(), script) => {
-                scan(&script[node.byte_range()], cd, calls)?
+                scan(&script[node.byte_range()], cd, calls)
             }
             "herestring_redirect" if feeds_shell(Some(node), script) => {
                 if let Some(text) = node.named_child(0) {
-                    scan(&unquote(text, script), cd, calls)?
+                    scan(&unquote(text, script), cd, calls)
                 }
             }
-            "pipeline" => piped_script(node, script, cd, calls)?,
+            "pipeline" => piped_script(node, script, cd, calls),
             _ => {}
         }
         let mut cursor = node.walk();
         let children: Vec<Node> = node.children(&mut cursor).collect();
         stack.extend(children.into_iter().rev());
     }
-    Some(())
 }
 
 fn unquote(node: Node, script: &str) -> String {
@@ -104,12 +104,7 @@ fn is_shell(command: Node, script: &str) -> bool {
 
 /// `echo 'gh pr merge 5' | bash`: the text that `echo` or `printf` pipes into
 /// a shell is a script.
-fn piped_script(
-    node: Node,
-    script: &str,
-    cd: &mut Option<String>,
-    calls: &mut Vec<GhCall>,
-) -> Option<()> {
+fn piped_script(node: Node, script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
     let mut cursor = node.walk();
     let stages: Vec<Node> = node.named_children(&mut cursor).collect();
     for pair in stages.windows(2) {
@@ -121,19 +116,13 @@ fn piped_script(
         {
             let mut cursor = source.walk();
             for argument in source.children_by_field_name("argument", &mut cursor) {
-                scan(&unquote(argument, script), cd, calls)?;
+                scan(&unquote(argument, script), cd, calls);
             }
         }
     }
-    Some(())
 }
 
-fn command(
-    node: Node,
-    script: &str,
-    cd: &mut Option<String>,
-    calls: &mut Vec<GhCall>,
-) -> Option<()> {
+fn command(node: Node, script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
     let mut cursor = node.walk();
     let mut words = Vec::new();
     let mut env_repo = None;
@@ -148,7 +137,7 @@ fn command(
             _ => words.push(unquote(child, script)),
         }
     }
-    run_words(&words, env_repo, cd, calls)
+    run_words(&words, env_repo, cd, calls);
 }
 
 fn run_words(
@@ -156,9 +145,9 @@ fn run_words(
     env_repo: Option<String>,
     cd: &mut Option<String>,
     calls: &mut Vec<GhCall>,
-) -> Option<()> {
+) {
     let Some((first, rest)) = words.split_first() else {
-        return Some(());
+        return;
     };
     let name = basename(first);
     if name == "gh" {
@@ -172,18 +161,18 @@ fn run_words(
         // track scopes if a callback resolves the wrong repository.
         *cd = rest.last().cloned();
     } else if name == "eval" {
-        scan(&rest.join(" "), cd, calls)?;
+        scan(&rest.join(" "), cd, calls);
     } else if SHELLS.contains(&name) {
         let flag = rest
             .iter()
             .position(|w| w.starts_with('-') && !w.starts_with("--") && w.ends_with('c'));
         if let Some(inner) = flag.and_then(|i| rest.get(i + 1)) {
-            scan(inner, cd, calls)?;
+            scan(inner, cd, calls);
         }
     } else if WRAPPERS.contains(&name) {
         if SCRIPT_TAKERS.contains(&name) {
             for quoted in rest.iter().filter(|w| w.contains(' ')) {
-                scan(quoted, cd, calls)?;
+                scan(quoted, cd, calls);
             }
         }
         let inner = rest.iter().position(|w| {
@@ -195,8 +184,7 @@ fn run_words(
                 .iter()
                 .find_map(|w| w.strip_prefix("GH_REPO=").map(str::to_owned))
                 .or(env_repo);
-            run_words(&rest[i..], env_repo, cd, calls)?;
+            run_words(&rest[i..], env_repo, cd, calls);
         }
     }
-    Some(())
 }

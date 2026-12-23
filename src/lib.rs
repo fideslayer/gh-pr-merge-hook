@@ -26,26 +26,18 @@ pub use error::HookError;
 pub use merge::{Merge, Strategy, Via};
 pub use polyhook::{CallerKind, HookEvent, HookEventEvent, HookResponse};
 
-/// Every pull request merge in a shell command, in the order written. A command
-/// that cannot be parsed has none here; [`handle`] blocks it instead.
+/// Every pull request merge in a shell command, in the order written.
 pub fn detect(command: &str) -> Vec<Merge> {
-    try_detect(command).unwrap_or_default()
-}
-
-/// `None` when the command cannot be parsed, so it cannot be checked.
-fn try_detect(command: &str) -> Option<Vec<Merge>> {
-    Some(
-        shell::gh_calls(command)?
-            .into_iter()
-            .filter_map(merge::parse)
-            .collect(),
-    )
+    shell::gh_calls(command)
+        .into_iter()
+        .filter_map(merge::parse)
+        .collect()
 }
 
 /// Run `check` for each merge in `event`. `None` means the event merges nothing.
 ///
-/// The first block wins. A panic in `check` blocks the merge. A shell command
-/// that cannot be read, or has no string `command`, is blocked unchecked.
+/// The first block wins. A panic in `check` blocks the merge. A Bash event with
+/// no string `command` is blocked unchecked.
 pub fn handle(
     event: &HookEvent,
     mut check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
@@ -55,23 +47,16 @@ pub fn handle(
     }
     let merges = match event.tool.as_deref() {
         Some("bash") => {
-            let unchecked = |reason| {
-                Some(HookResponse::block(
-                    &HookError::Unchecked(reason).to_string(),
-                ))
-            };
             let Some(command) = event
                 .input
                 .as_ref()
                 .and_then(|input| input.get("command"))
                 .and_then(|command| command.as_str())
             else {
-                return unchecked("the hook event has no string `command`");
+                let error = HookError::Unchecked("the hook event has no string `command`");
+                return Some(HookResponse::block(&error.to_string()));
             };
-            match try_detect(command) {
-                Some(merges) => merges,
-                None => return unchecked("the shell syntax could not be parsed"),
-            }
+            detect(command)
         }
         Some(tool) if merge::is_mcp_merge(tool) => {
             let mut merge = merge::mcp(event.input.as_ref().unwrap_or(&serde_json::Map::new()));
