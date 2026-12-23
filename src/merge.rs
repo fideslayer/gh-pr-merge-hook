@@ -116,24 +116,39 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
     }
 }
 
-/// The merge an MCP tool call makes. `input` is the tool's arguments.
-pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Option<Merge> {
-    let text = |key: &str| match input.get(key)? {
-        serde_json::Value::String(s) => Some(s.clone()),
-        serde_json::Value::Number(n) => Some(n.to_string()),
-        _ => None,
+/// The merge an MCP tool call makes. `input` is the tool's arguments. Fields
+/// that are missing or invalid are `None`, so the merge is still reported.
+pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Merge {
+    let text = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
     };
-    Some(Merge {
+    let number = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::Number(n) => n.as_u64().map(|n| n.to_string()),
+            serde_json::Value::String(s) => {
+                (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.clone())
+            }
+            _ => None,
+        })
+    };
+    let owner = text(&["owner"]);
+    let repo = text(&["repo"]);
+    Merge {
         via: Via::Mcp,
-        pr: Some(text("pull_number")?),
-        repo: Some(format!("{}/{}", text("owner")?, text("repo")?)),
+        pr: number(&["pull_number", "pullNumber"]),
+        repo: owner
+            .zip(repo)
+            .map(|(owner, repo)| format!("{owner}/{repo}")),
         strategy: None,
         auto: false,
         admin: false,
         delete_branch: false,
         cd: None,
         args: Vec::new(),
-    })
+    }
 }
 
 fn cli(call: GhCall) -> Option<Merge> {

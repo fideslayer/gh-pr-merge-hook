@@ -45,7 +45,9 @@ pub fn handle(
     let merges = match event.tool.as_deref() {
         Some("bash") => detect(event.input.as_ref()?.get("command")?.as_str()?),
         Some(tool) if tool.starts_with("mcp__") && tool.ends_with("merge_pull_request") => {
-            merge::mcp(event.input.as_ref()?).into_iter().collect()
+            vec![merge::mcp(
+                event.input.as_ref().unwrap_or(&serde_json::Map::new()),
+            )]
         }
         _ => return None,
     };
