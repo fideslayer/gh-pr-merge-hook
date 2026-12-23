@@ -135,3 +135,18 @@ fn blocks_an_unreadable_mcp_merge() {
     }
     assert_eq!(hook(r#"{"tool_name":"mcp__github__get_pull_request""#).0, 0);
 }
+
+#[test]
+fn blocks_a_bash_event_with_no_string_command() {
+    for input in [r#"{}"#, r#"{"command":5}"#] {
+        let (code, out) = hook(&format!(
+            r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{input},"session_id":"s"}}"#
+        ));
+        assert_eq!(code, 0, "{input}");
+        assert!(
+            out.contains(r#""permissionDecision":"deny""#),
+            "{input}: {out}"
+        );
+        assert!(out.contains("cannot check the command"), "{input}: {out}");
+    }
+}

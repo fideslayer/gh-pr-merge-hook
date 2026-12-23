@@ -69,6 +69,8 @@ Upgrading from an older version? Update your matcher: one without
   Claude Code, Codex, Pi and dsh, so the agent's own permission prompt stays.
 - Several merges in one command: your function runs for each. The first block wins.
 - Your function panics: the merge is blocked.
+- A Bash command that cannot be parsed, or a Bash event with no string
+  `command`: blocked unchecked, with a message that says so.
 
 ## Limits
 
