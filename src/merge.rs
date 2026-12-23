@@ -116,10 +116,17 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
     }
 }
 
+/// The MCP tools that merge, without their `mcp__<server>__` prefix.
+const MCP_MERGE_TOOLS: [&str; 2] = ["merge_pull_request", "enable_pr_auto_merge"];
+
 /// Is this MCP tool one that merges, now or later?
 pub(crate) fn is_mcp_merge(tool: &str) -> bool {
-    tool.starts_with("mcp__")
-        && (tool.ends_with("merge_pull_request") || tool.ends_with("enable_pr_auto_merge"))
+    tool.starts_with("mcp__") && MCP_MERGE_TOOLS.iter().any(|name| tool.ends_with(name))
+}
+
+/// Can this text, which is not a readable event, name an MCP merge tool?
+pub(crate) fn mentions_mcp_merge(text: &str) -> bool {
+    text.contains("mcp__") && MCP_MERGE_TOOLS.iter().any(|name| text.contains(name))
 }
 
 /// The merge an MCP tool call makes. `input` is the tool's arguments. Fields

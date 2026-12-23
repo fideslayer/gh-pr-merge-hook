@@ -78,8 +78,13 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
             // Exit 2 blocks. Do it only for input that can be a merge, so a
             // bad payload does not stop every other command.
             let text = String::from_utf8_lossy(&raw);
-            let may_merge = text.contains("gh") && text.to_lowercase().contains("merge");
-            return ExitCode::from(if may_merge { 2 } else { 0 });
+            let may_merge = (text.contains("gh") && text.to_lowercase().contains("merge"))
+                || merge::mentions_mcp_merge(&text);
+            if may_merge {
+                eprintln!("gh-pr-merge-hook: the merge was not checked, so it is blocked");
+                return ExitCode::from(2);
+            }
+            return ExitCode::SUCCESS;
         }
     };
 

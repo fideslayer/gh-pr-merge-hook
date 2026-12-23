@@ -81,6 +81,7 @@ fn reads_camel_case_pull_number() {
     );
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
     assert!(out.contains(r#"pr=Some(\"9\")"#), "{out}");
+    assert!(out.contains("auto=false"), "{out}");
 }
 
 #[test]
@@ -123,4 +124,14 @@ fn denies_an_mcp_auto_merge() {
         r#"{"owner":"o","repo":"r","pullNumber":5}"#,
     );
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("auto=true"), "{out}");
+}
+
+#[test]
+fn blocks_an_unreadable_mcp_merge() {
+    for tool in ["enable_pr_auto_merge", "merge_pull_request"] {
+        let payload = format!(r#"{{"tool_name":"mcp__github__{tool}","tool_input":"#);
+        assert_eq!(hook(&payload).0, 2, "{tool}");
+    }
+    assert_eq!(hook(r#"{"tool_name":"mcp__github__get_pull_request""#).0, 0);
 }

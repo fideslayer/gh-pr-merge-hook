@@ -30,7 +30,10 @@ Claude Code matches `matcher` as a regex against the tool name. MCP tools are
 named `mcp__<server>__<tool>`, so the matcher must allow the server part:
 
 - `Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)`: any server.
-- `mcp__github__merge_pull_request`: one server only.
+- `Bash|mcp__github__(merge_pull_request|enable_pr_auto_merge)`: one server only.
+
+Upgrading from an older version? Update your matcher: one without
+`enable_pr_auto_merge` never runs the hook for that tool.
 
 ```json
 {
