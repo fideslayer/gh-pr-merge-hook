@@ -14,6 +14,7 @@
 //! This is a guardrail for cooperative agents, not a security boundary. A
 //! command that hides `gh` (a variable, an alias, a script file) is not seen.
 
+mod error;
 mod merge;
 mod shell;
 
@@ -21,6 +22,7 @@ use std::io::Read;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
+pub use error::HookError;
 pub use merge::{Merge, Strategy, Via};
 pub use polyhook::{CallerKind, HookEvent, HookEventEvent, HookResponse};
 
@@ -44,17 +46,17 @@ pub fn handle(
     }
     let merges = match event.tool.as_deref() {
         Some("bash") => detect(event.input.as_ref()?.get("command")?.as_str()?),
-        Some(tool) if tool.starts_with("mcp__") && tool.ends_with("merge_pull_request") => {
-            vec![merge::mcp(
-                event.input.as_ref().unwrap_or(&serde_json::Map::new()),
-            )]
+        Some(tool) if merge::is_mcp_merge(tool) => {
+            let mut merge = merge::mcp(event.input.as_ref().unwrap_or(&serde_json::Map::new()));
+            merge.auto = tool.ends_with("enable_pr_auto_merge");
+            vec![merge]
         }
         _ => return None,
     };
     let mut verdict = None;
     for merge in merges {
         let response = catch_unwind(AssertUnwindSafe(|| check(&merge, event)))
-            .unwrap_or_else(|_| HookResponse::block("The merge check crashed."));
+            .unwrap_or_else(|_| HookResponse::block(&HookError::CheckCrashed.to_string()));
         match response {
             HookResponse::BlockResponse(_) => return Some(response),
             HookResponse::ApproveResponse(_) if verdict.is_some() => {}
@@ -73,13 +75,11 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
         .and_then(|_| polyhook::read_from(&mut raw.as_slice()));
     let event = match event {
         Ok(event) => event,
-        Err(e) => {
-            eprintln!("gh-pr-merge-hook: cannot read the hook event: {e}");
-            // Exit 2 blocks. Do it only for input that can be a merge, so a
-            // bad payload does not stop every other command.
-            let text = String::from_utf8_lossy(&raw);
-            let may_merge = text.contains("gh") && text.to_lowercase().contains("merge");
-            return ExitCode::from(if may_merge { 2 } else { 0 });
+        Err(cause) => {
+            let error = HookError::unreadable(&raw, cause);
+            // Exit 2 blocks. Only input that can be a merge does, so a bad
+            // payload does not stop every other command.
+            return report(&error);
         }
     };
 
@@ -104,9 +104,12 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
     };
     match polyhook::respond(&response) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            eprintln!("gh-pr-merge-hook: cannot write the response: {e}");
-            ExitCode::from(2)
-        }
+        Err(e) => report(&HookError::Respond(e.to_string())),
     }
+}
+
+/// Print the error and give the exit code that goes with it.
+fn report(error: &HookError) -> ExitCode {
+    eprintln!("gh-pr-merge-hook: {error}");
+    ExitCode::from(if error.blocks() { 2 } else { 0 })
 }

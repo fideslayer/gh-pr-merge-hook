@@ -1,4 +1,4 @@
-use gh_pr_merge_hook::{Strategy, Via, detect};
+use gh_pr_merge_hook::{HookError, Strategy, Via, detect};
 
 #[test]
 fn finds_every_variation() {
@@ -119,4 +119,38 @@ fn reports_the_details() {
         .map(|m| m.pr.unwrap())
         .collect();
     assert_eq!(prs, ["1", "2"]);
+}
+
+#[test]
+fn finds_the_cloud_session_auto_merge_route() {
+    let found = detect("gh api -X PUT repos/o/r/pulls/5/ccr/auto_merge");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].pr.as_deref(), Some("5"));
+    assert!(found[0].auto);
+    assert!(detect("gh api -X DELETE repos/o/r/pulls/5/ccr/auto_merge").is_empty());
+}
+
+#[test]
+fn finds_a_rest_merge_with_a_query_string() {
+    for route in ["merge?merge_method=squash", "ccr/auto_merge?x=1", "merge#x"] {
+        let found = detect(&format!("gh api -X PUT 'repos/o/r/pulls/5/{route}'"));
+        assert_eq!(found.len(), 1, "{route}");
+        assert_eq!(found[0].pr.as_deref(), Some("5"), "{route}");
+        let squash = route.contains("merge_method=squash");
+        assert_eq!(found[0].strategy.is_some(), squash, "{route}");
+    }
+}
+
+#[test]
+fn says_what_happened_to_an_unreadable_event() {
+    let merge = HookError::unreadable(
+        br#"{"tool_name":"mcp__x__enable_pr_auto_merge""#,
+        "eof".into(),
+    );
+    assert!(merge.blocks());
+    assert!(merge.to_string().contains("blocked unchecked"), "{merge}");
+    let other = HookError::unreadable(b"ls", "eof".into());
+    assert!(!other.blocks());
+    assert!(other.to_string().contains("allowed unchecked"), "{other}");
+    assert!(HookError::Respond("closed".into()).blocks());
 }
