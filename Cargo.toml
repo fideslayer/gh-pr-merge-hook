@@ -6,7 +6,7 @@ description = "Call a Rust function when an AI coding agent is about to merge a 
 license-file = "LICENSE.md"
 repository = "https://github.com/fideslayer/gh-pr-merge-hook"
 readme = "README.md"
-rust-version = "1.88"
+rust-version = "1.90"
 
 [dependencies]
 polyhook = "0.2.1"

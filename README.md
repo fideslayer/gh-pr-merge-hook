@@ -10,7 +10,7 @@ The library only detects the merge. Your function decides what happens.
 
 ```toml
 [dependencies]
-gh-pr-merge-hook = { git = "https://github.com/fideslayer/gh-pr-merge-hook" }
+gh-pr-merge-hook = { git = "https://github.com/fideslayer/gh-pr-merge-hook", tag = "v0.1.0" }
 ```
 
 ```rust
