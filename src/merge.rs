@@ -1,0 +1,242 @@
+//! Decides whether one `gh` invocation merges a pull request.
+
+use crate::shell::GhCall;
+
+/// How the merge is requested.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    /// `gh pr merge`
+    Cli,
+    /// `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`
+    Rest,
+    /// `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`
+    GraphQl,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Strategy {
+    Merge,
+    Squash,
+    Rebase,
+}
+
+/// One pull request merge that a command is about to perform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Merge {
+    pub via: Via,
+    /// Number, URL or branch as written. `None` means the current branch, or
+    /// for GraphQL that the id is inside the query.
+    pub pr: Option<String>,
+    /// From `-R`, `--repo`, `GH_REPO=` or the API path. `None` means the
+    /// repository of the working directory.
+    pub repo: Option<String>,
+    pub strategy: Option<Strategy>,
+    /// Merges later, when the requirements are met.
+    pub auto: bool,
+    /// Bypasses branch protection.
+    pub admin: bool,
+    pub delete_branch: bool,
+    /// Directory the command changes to before the merge, if it does.
+    pub cd: Option<String>,
+    /// Every argument after `gh`.
+    pub args: Vec<String>,
+}
+
+struct Flags {
+    positional: Vec<String>,
+    /// Long name or short letter, with its value when it takes one.
+    set: Vec<(String, String)>,
+}
+
+impl Flags {
+    fn parse(args: &[String], takes_value: &[&str]) -> Self {
+        let mut flags = Flags {
+            positional: Vec::new(),
+            set: Vec::new(),
+        };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            if arg == "--" {
+                flags.positional.extend(args.cloned());
+                break;
+            } else if let Some(long) = arg.strip_prefix("--") {
+                let (name, value) = match long.split_once('=') {
+                    Some((name, value)) => (name, value.to_owned()),
+                    None if takes_value.contains(&long) => {
+                        (long, args.next().cloned().unwrap_or_default())
+                    }
+                    None => (long, String::new()),
+                };
+                flags.set.push((name.to_owned(), value));
+            } else if arg.len() > 1 && arg.starts_with('-') {
+                // A cluster such as `-sd` or `-sRowner/repo`.
+                for (i, letter) in arg.char_indices().skip(1) {
+                    let name = letter.to_string();
+                    if takes_value.contains(&name.as_str()) {
+                        let attached = &arg[i + letter.len_utf8()..];
+                        let value = if attached.is_empty() {
+                            args.next().cloned().unwrap_or_default()
+                        } else {
+                            attached.strip_prefix('=').unwrap_or(attached).to_owned()
+                        };
+                        flags.set.push((name, value));
+                        break;
+                    }
+                    flags.set.push((name, String::new()));
+                }
+            } else {
+                flags.positional.push(arg.clone());
+            }
+        }
+        flags
+    }
+
+    fn has(&self, names: &[&str]) -> bool {
+        self.set
+            .iter()
+            .any(|(n, v)| names.contains(&n.as_str()) && v != "false")
+    }
+
+    fn values<'a>(&'a self, names: &'a [&str]) -> impl Iterator<Item = &'a str> {
+        self.set
+            .iter()
+            .filter(|(n, _)| names.contains(&n.as_str()))
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+pub(crate) fn parse(call: GhCall) -> Option<Merge> {
+    let head = Flags::parse(&call.args, &["R", "repo"]).positional;
+    match head.first()?.as_str() {
+        "pr" => cli(call),
+        _ if call.args.iter().any(|a| a == "api") => api(call),
+        _ => None,
+    }
+}
+
+fn cli(call: GhCall) -> Option<Merge> {
+    let flags = Flags::parse(
+        &call.args,
+        &[
+            "R",
+            "repo",
+            "b",
+            "body",
+            "F",
+            "body-file",
+            "t",
+            "subject",
+            "A",
+            "author-email",
+            "match-head-commit",
+        ],
+    );
+    let [pr, merge, rest @ ..] = flags.positional.as_slice() else {
+        return None;
+    };
+    // `--help` and `--disable-auto` merge nothing.
+    if pr != "pr" || merge != "merge" || flags.has(&["help", "h", "disable-auto"]) {
+        return None;
+    }
+    let strategy = if flags.has(&["s", "squash"]) {
+        Some(Strategy::Squash)
+    } else if flags.has(&["r", "rebase"]) {
+        Some(Strategy::Rebase)
+    } else if flags.has(&["m", "merge"]) {
+        Some(Strategy::Merge)
+    } else {
+        None
+    };
+    Some(Merge {
+        via: Via::Cli,
+        pr: rest.first().cloned(),
+        repo: flags
+            .values(&["R", "repo"])
+            .last()
+            .map(str::to_owned)
+            .or(call.env_repo),
+        strategy,
+        auto: flags.has(&["auto"]),
+        admin: flags.has(&["admin"]),
+        delete_branch: flags.has(&["d", "delete-branch"]),
+        cd: call.cd,
+        args: call.args,
+    })
+}
+
+fn api(call: GhCall) -> Option<Merge> {
+    let flags = Flags::parse(
+        &call.args,
+        &[
+            "X",
+            "method",
+            "f",
+            "raw-field",
+            "F",
+            "field",
+            "H",
+            "header",
+            "input",
+            "q",
+            "jq",
+            "t",
+            "template",
+            "hostname",
+            "p",
+            "preview",
+            "cache",
+        ],
+    );
+    let [api, endpoint, ..] = flags.positional.as_slice() else {
+        return None;
+    };
+    if api != "api" || flags.has(&["help", "h"]) {
+        return None;
+    }
+    let fields: Vec<&str> = flags.values(&["f", "raw-field", "F", "field"]).collect();
+    let path = endpoint
+        .strip_prefix("https://api.github.com/")
+        .unwrap_or(endpoint)
+        .trim_start_matches('/');
+
+    let (via, pr, repo, auto) = if path == "graphql" {
+        let auto = fields
+            .iter()
+            .any(|f| f.contains("enablePullRequestAutoMerge"));
+        if !auto && !fields.iter().any(|f| f.contains("mergePullRequest")) {
+            return None;
+        }
+        (Via::GraphQl, None, None, auto)
+    } else {
+        let parts: Vec<&str> = path.split('/').collect();
+        let ["repos", owner, repo, "pulls", number, "merge"] = parts.as_slice() else {
+            return None;
+        };
+        // Only PUT merges. GET asks whether the pull request is merged.
+        let put = flags
+            .values(&["X", "method"])
+            .any(|m| m.eq_ignore_ascii_case("put"));
+        if !put {
+            return None;
+        }
+        let repo = format!("{owner}/{repo}");
+        (Via::Rest, Some((*number).to_owned()), Some(repo), false)
+    };
+    let strategy = fields.iter().find_map(|f| match *f {
+        "merge_method=merge" => Some(Strategy::Merge),
+        "merge_method=squash" => Some(Strategy::Squash),
+        "merge_method=rebase" => Some(Strategy::Rebase),
+        _ => None,
+    });
+    Some(Merge {
+        via,
+        pr,
+        repo,
+        strategy,
+        auto,
+        admin: false,
+        delete_branch: false,
+        cd: call.cd,
+        args: call.args,
+    })
+}

@@ -1,0 +1,134 @@
+//! Finds every `gh` invocation in a shell script.
+
+use tree_sitter::{Node, Parser};
+
+pub(crate) struct GhCall {
+    /// Arguments after `gh`, unquoted.
+    pub args: Vec<String>,
+    /// Inline `GH_REPO=` assignment.
+    pub env_repo: Option<String>,
+    /// Target of the last `cd` before this call.
+    pub cd: Option<String>,
+}
+
+const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "ksh"];
+/// Programs that run the command given in their arguments.
+const WRAPPERS: [&str; 15] = [
+    "command", "doas", "env", "exec", "find", "nice", "nohup", "rtk", "setsid", "ssh", "stdbuf",
+    "sudo", "time", "timeout", "xargs",
+];
+
+pub(crate) fn gh_calls(script: &str) -> Vec<GhCall> {
+    let mut calls = Vec::new();
+    scan(script, &mut None, &mut calls);
+    calls
+}
+
+fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
+    let mut parser = Parser::new();
+    parser
+        .set_language(&tree_sitter_bash::LANGUAGE.into())
+        .expect("bundled bash grammar matches tree-sitter");
+    let Some(tree) = parser.parse(script, None) else {
+        return;
+    };
+    // An explicit stack: a long `a && b && ...` chain nests deeply.
+    let mut stack = vec![tree.root_node()];
+    while let Some(node) = stack.pop() {
+        match node.kind() {
+            "command" => command(node, script, cd, calls),
+            "heredoc_body" if feeds_shell(node, script) => {
+                scan(&script[node.byte_range()], cd, calls)
+            }
+            _ => {}
+        }
+        let mut cursor = node.walk();
+        let children: Vec<Node> = node.children(&mut cursor).collect();
+        stack.extend(children.into_iter().rev());
+    }
+}
+
+fn unquote(node: Node, script: &str) -> String {
+    let text = &script[node.byte_range()];
+    shlex::split(text).map_or_else(|| text.to_owned(), |parts| parts.join(" "))
+}
+
+fn basename(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// True for the body of `bash <<EOF`. Any other heredoc is only text.
+fn feeds_shell(body: Node, script: &str) -> bool {
+    body.parent()
+        .and_then(|redirect| redirect.parent())
+        .and_then(|statement| statement.child_by_field_name("body"))
+        .and_then(|command| command.child_by_field_name("name"))
+        .is_some_and(|name| SHELLS.contains(&basename(&unquote(name, script))))
+}
+
+fn command(node: Node, script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
+    let mut cursor = node.walk();
+    let mut words = Vec::new();
+    let mut env_repo = None;
+    for child in node.named_children(&mut cursor) {
+        match child.kind() {
+            "variable_assignment" => {
+                if let Some(repo) = unquote(child, script).strip_prefix("GH_REPO=") {
+                    env_repo = Some(repo.to_owned());
+                }
+            }
+            "file_redirect" | "herestring_redirect" => {}
+            _ => words.push(unquote(child, script)),
+        }
+    }
+    run_words(&words, env_repo, cd, calls);
+}
+
+fn run_words(
+    words: &[String],
+    env_repo: Option<String>,
+    cd: &mut Option<String>,
+    calls: &mut Vec<GhCall>,
+) {
+    let Some((first, rest)) = words.split_first() else {
+        return;
+    };
+    let name = basename(first);
+    if name == "gh" {
+        calls.push(GhCall {
+            args: rest.to_vec(),
+            env_repo,
+            cd: cd.clone(),
+        });
+    } else if name == "cd" {
+        // shortcut: `cd` is followed in text order and ignores subshell scope;
+        // track scopes if a callback resolves the wrong repository.
+        *cd = rest.last().cloned();
+    } else if name == "eval" {
+        scan(&rest.join(" "), cd, calls);
+    } else if SHELLS.contains(&name) {
+        let flag = rest
+            .iter()
+            .position(|w| w.starts_with('-') && !w.starts_with("--") && w.ends_with('c'));
+        if let Some(inner) = flag.and_then(|i| rest.get(i + 1)) {
+            scan(inner, cd, calls);
+        }
+    } else if WRAPPERS.contains(&name) {
+        if name == "ssh" {
+            for quoted in rest.iter().filter(|w| w.contains(' ')) {
+                scan(quoted, cd, calls);
+            }
+        }
+        let inner = rest.iter().position(|w| {
+            let n = basename(w);
+            n == "gh" || n == "eval" || SHELLS.contains(&n)
+        });
+        if let Some(i) = inner {
+            let env_repo = rest[..i]
+                .iter()
+                .find_map(|w| w.strip_prefix("GH_REPO=").map(str::to_owned))
+                .or(env_repo);
+            run_words(&rest[i..], env_repo, cd, calls);
+        }
+    }
+}

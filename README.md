@@ -1,0 +1,70 @@
+# gh-pr-merge-hook
+
+Call a Rust function when an AI coding agent is about to merge a GitHub pull
+request. Built on [polyhook](https://github.com/polyhook/polyhook), so one
+binary works with every agent that polyhook supports.
+
+The library only detects the merge. Your function decides what happens.
+
+## Use
+
+```toml
+[dependencies]
+gh-pr-merge-hook = { git = "https://github.com/fideslayer/gh-pr-merge-hook" }
+```
+
+```rust
+use gh_pr_merge_hook::{HookResponse, run};
+
+fn main() -> std::process::ExitCode {
+    run(|merge, _event| {
+        HookResponse::block(&format!("No verification for {:?} yet.", merge.pr))
+    })
+}
+```
+
+Register the binary as a pre-tool hook for shell commands. For Claude Code, in
+`settings.json`:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
+    ]
+  }
+}
+```
+
+## What counts as a merge
+
+- `gh pr merge` with any selector and any flags.
+- `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`.
+- `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`.
+- The same inside chains, pipes, substitutions, `bash -c`, `eval`, `ssh`, shell
+  heredocs and prefixes such as `sudo`, `env`, `timeout`, `xargs` and `rtk`.
+
+`--help`, `--disable-auto`, quoted text, comments and data heredocs do not count.
+
+## Behaviour
+
+- No merge in the event, or your function approves: the hook writes nothing for
+  Claude Code, Codex, Pi and dsh, so the agent's own permission prompt stays.
+- Several merges in one command: your function runs for each. The first block wins.
+- Your function panics: the merge is blocked.
+
+## Limits
+
+This is a guardrail for cooperative agents, not a security boundary.
+
+- A command that hides `gh` is not seen: a variable, an alias, a `gh` extension,
+  a script file, `curl`, or a GraphQL query read from a file.
+- Agents let a command run when a hook times out. Keep your function faster than
+  the agent's hook timeout.
+
+Enforce rules that must hold with GitHub branch protection.
+
+## License
+
+[FSL-1.1-ALv2](LICENSE.md): source available. You can use it for any purpose
+except a competing product. Each release becomes Apache-2.0 after two years.

@@ -1,0 +1,16 @@
+[package]
+name = "gh-pr-merge-hook"
+version = "0.1.0"
+edition = "2024"
+description = "Call a Rust function when an AI coding agent is about to merge a GitHub pull request"
+license-file = "LICENSE.md"
+repository = "https://github.com/fideslayer/gh-pr-merge-hook"
+readme = "README.md"
+rust-version = "1.88"
+
+[dependencies]
+polyhook = "0.2.1"
+serde_json = "1.0.157"
+shlex = "2.0.1"
+tree-sitter = "0.27.3"
+tree-sitter-bash = "0.25.1"
