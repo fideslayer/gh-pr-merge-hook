@@ -13,10 +13,31 @@ pub(crate) struct GhCall {
 
 const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "dash", "ksh"];
 /// Programs that run the command given in their arguments.
-const WRAPPERS: [&str; 15] = [
-    "command", "doas", "env", "exec", "find", "nice", "nohup", "rtk", "setsid", "ssh", "stdbuf",
-    "sudo", "time", "timeout", "xargs",
+const WRAPPERS: [&str; 21] = [
+    "caffeinate",
+    "command",
+    "doas",
+    "env",
+    "exec",
+    "find",
+    "flock",
+    "nice",
+    "nix",
+    "nix-shell",
+    "nohup",
+    "rtk",
+    "setsid",
+    "ssh",
+    "stdbuf",
+    "su",
+    "sudo",
+    "time",
+    "timeout",
+    "watch",
+    "xargs",
 ];
+/// Wrappers that also take a whole script as one quoted argument.
+const SCRIPT_TAKERS: [&str; 6] = ["flock", "nix", "nix-shell", "ssh", "su", "watch"];
 
 pub(crate) fn gh_calls(script: &str) -> Vec<GhCall> {
     let mut calls = Vec::new();
@@ -37,9 +58,15 @@ fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
     while let Some(node) = stack.pop() {
         match node.kind() {
             "command" => command(node, script, cd, calls),
-            "heredoc_body" if feeds_shell(node, script) => {
+            "heredoc_body" if feeds_shell(node.parent(), script) => {
                 scan(&script[node.byte_range()], cd, calls)
             }
+            "herestring_redirect" if feeds_shell(Some(node), script) => {
+                if let Some(text) = node.named_child(0) {
+                    scan(&unquote(text, script), cd, calls)
+                }
+            }
+            "pipeline" => piped_script(node, script, cd, calls),
             _ => {}
         }
         let mut cursor = node.walk();
@@ -57,13 +84,42 @@ fn basename(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 
-/// True for the body of `bash <<EOF`. Any other heredoc is only text.
-fn feeds_shell(body: Node, script: &str) -> bool {
-    body.parent()
+/// True when `redirect` is the input of a shell, as in `bash <<EOF`. Any other
+/// heredoc or herestring is only text.
+fn feeds_shell(redirect: Option<Node>, script: &str) -> bool {
+    redirect
         .and_then(|redirect| redirect.parent())
-        .and_then(|statement| statement.child_by_field_name("body"))
-        .and_then(|command| command.child_by_field_name("name"))
+        .and_then(|parent| match parent.kind() {
+            "command" => Some(parent),
+            _ => parent.child_by_field_name("body"),
+        })
+        .is_some_and(|command| is_shell(command, script))
+}
+
+fn is_shell(command: Node, script: &str) -> bool {
+    command
+        .child_by_field_name("name")
         .is_some_and(|name| SHELLS.contains(&basename(&unquote(name, script))))
+}
+
+/// `echo 'gh pr merge 5' | bash`: the text that `echo` or `printf` pipes into
+/// a shell is a script.
+fn piped_script(node: Node, script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
+    let mut cursor = node.walk();
+    let stages: Vec<Node> = node.named_children(&mut cursor).collect();
+    for pair in stages.windows(2) {
+        let [source, sink] = pair else { continue };
+        let Some(name) = source.child_by_field_name("name") else {
+            continue;
+        };
+        if ["echo", "printf"].contains(&basename(&unquote(name, script))) && is_shell(*sink, script)
+        {
+            let mut cursor = source.walk();
+            for argument in source.children_by_field_name("argument", &mut cursor) {
+                scan(&unquote(argument, script), cd, calls);
+            }
+        }
+    }
 }
 
 fn command(node: Node, script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
@@ -114,7 +170,7 @@ fn run_words(
             scan(inner, cd, calls);
         }
     } else if WRAPPERS.contains(&name) {
-        if name == "ssh" {
+        if SCRIPT_TAKERS.contains(&name) {
             for quoted in rest.iter().filter(|w| w.contains(' ')) {
                 scan(quoted, cd, calls);
             }

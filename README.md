@@ -42,7 +42,8 @@ Register the binary as a pre-tool hook for shell commands. For Claude Code, in
 - `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`.
 - `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`.
 - The same inside chains, pipes, substitutions, `bash -c`, `eval`, `ssh`, shell
-  heredocs and prefixes such as `sudo`, `env`, `timeout`, `xargs` and `rtk`.
+  heredocs and herestrings, text piped to a shell, and prefixes such as `sudo`,
+  `env`, `timeout`, `xargs`, `nix-shell` and `rtk`.
 
 `--help`, `--disable-auto`, quoted text, comments and data heredocs do not count.
 
