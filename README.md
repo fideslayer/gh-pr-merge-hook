@@ -1,8 +1,8 @@
 # gh-pr-merge-hook
 
 Call a Rust function when an AI coding agent is about to merge a GitHub pull
-request. Built on [polyhook](https://github.com/polyhook/polyhook), so one
-binary works with every agent that polyhook supports.
+request. [polyhook](https://github.com/polyhook/polyhook) reads and answers the
+agent hook. This library is tested end to end with Claude Code only.
 
 The library only detects the merge. Your function decides what happens.
 
@@ -57,6 +57,8 @@ Register the binary as a pre-tool hook for shell commands. For Claude Code, in
 
 This is a guardrail for cooperative agents, not a security boundary.
 
+- Cursor shell events are not recognized yet, so merges pass
+  ([polyhook#44](https://github.com/polyhook/polyhook/issues/44)).
 - A command that hides `gh` is not seen: a variable, an alias, a `gh` extension,
   a script file, `curl`, or a GraphQL query read from a file.
 - Agents let a command run when a hook times out. Keep your function faster than
