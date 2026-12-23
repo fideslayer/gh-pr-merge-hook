@@ -23,14 +23,14 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Register the binary as a pre-tool hook for shell commands. For Claude Code, in
-`settings.json`:
+Register the binary as a pre-tool hook for shell commands and MCP tools. For
+Claude Code, in `settings.json`:
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
+      { "matcher": "Bash|mcp__.*merge_pull_request", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
     ]
   }
 }
@@ -41,6 +41,8 @@ Register the binary as a pre-tool hook for shell commands. For Claude Code, in
 - `gh pr merge` with any selector and any flags.
 - `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`.
 - `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`.
+- An MCP tool whose name starts with `mcp__` and ends with `merge_pull_request`,
+  with `owner`, `repo` and `pull_number` in its input.
 - The same inside chains, pipes, substitutions, `bash -c`, `eval`, `ssh`, shell
   heredocs and herestrings, text piped to a shell, and prefixes such as `sudo`,
   `env`, `timeout`, `xargs`, `nix-shell` and `rtk`.

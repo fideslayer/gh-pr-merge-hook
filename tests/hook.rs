@@ -38,6 +38,43 @@ fn denies_a_merge() {
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
 }
 
+fn mcp(tool: &str, input: &str) -> (i32, String) {
+    hook(&format!(
+        r#"{{"hook_event_name":"PreToolUse","tool_name":"{tool}","tool_input":{input},"session_id":"s"}}"#
+    ))
+}
+
+#[test]
+fn denies_an_mcp_merge() {
+    let (code, out) = mcp(
+        "mcp__fideslayer__registry__merge_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":5}"#,
+    );
+    assert_eq!(code, 0);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains(r#"repo=Some(\"o/r\")"#), "{out}");
+}
+
+#[test]
+fn stays_silent_for_other_mcp_tools() {
+    let (_, out) = mcp(
+        "mcp__fideslayer__registry__get_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":5}"#,
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn reads_a_string_pull_number_and_skips_an_incomplete_call() {
+    let (_, out) = mcp(
+        "mcp__x__merge_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":"7"}"#,
+    );
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    let (_, out) = mcp("mcp__x__merge_pull_request", r#"{"owner":"o","repo":"r"}"#);
+    assert_eq!(out, "");
+}
+
 #[test]
 fn stays_silent_for_other_commands() {
     assert_eq!(claude("ls"), (0, String::new()));

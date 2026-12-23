@@ -11,6 +11,8 @@ pub enum Via {
     Rest,
     /// `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`
     GraphQl,
+    /// An MCP tool named `mcp__*merge_pull_request` with `owner`, `repo` and `pull_number`
+    Mcp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,6 +114,26 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
         _ if call.args.iter().any(|a| a == "api") => api(call),
         _ => None,
     }
+}
+
+/// The merge an MCP tool call makes. `input` is the tool's arguments.
+pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Option<Merge> {
+    let text = |key: &str| match input.get(key)? {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    Some(Merge {
+        via: Via::Mcp,
+        pr: Some(text("pull_number")?),
+        repo: Some(format!("{}/{}", text("owner")?, text("repo")?)),
+        strategy: None,
+        auto: false,
+        admin: false,
+        delete_branch: false,
+        cd: None,
+        args: Vec::new(),
+    })
 }
 
 fn cli(call: GhCall) -> Option<Merge> {
