@@ -22,6 +22,18 @@ pub enum Strategy {
     Rebase,
 }
 
+impl Strategy {
+    /// The strategy GitHub names `merge`, `squash` or `rebase`, in any case.
+    fn from_method(method: &str) -> Option<Self> {
+        match method.to_ascii_lowercase().as_str() {
+            "merge" => Some(Self::Merge),
+            "squash" => Some(Self::Squash),
+            "rebase" => Some(Self::Rebase),
+            _ => None,
+        }
+    }
+}
+
 /// One pull request merge that a command is about to perform.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Merge {
@@ -155,7 +167,7 @@ pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Merge {
         repo: owner
             .zip(repo)
             .map(|(owner, repo)| format!("{owner}/{repo}")),
-        strategy: None,
+        strategy: text(&["merge_method", "mergeMethod"]).and_then(|m| Strategy::from_method(&m)),
         auto: false,
         admin: false,
         delete_branch: false,
@@ -279,12 +291,13 @@ fn api(call: GhCall) -> Option<Merge> {
         let repo = format!("{owner}/{repo}");
         (Via::Rest, Some((*number).to_owned()), Some(repo), auto)
     };
-    let strategy = fields.iter().find_map(|f| match *f {
-        "merge_method=merge" => Some(Strategy::Merge),
-        "merge_method=squash" => Some(Strategy::Squash),
-        "merge_method=rebase" => Some(Strategy::Rebase),
-        _ => None,
-    });
+    let query = endpoint.split_once('?').map_or("", |(_, query)| query);
+    let strategy = fields
+        .iter()
+        .copied()
+        .chain(query.split('&'))
+        .find_map(|f| f.strip_prefix("merge_method="))
+        .and_then(Strategy::from_method);
     Some(Merge {
         via,
         pr,
