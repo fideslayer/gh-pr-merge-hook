@@ -11,6 +11,8 @@ pub enum Via {
     Rest,
     /// `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`
     GraphQl,
+    /// An MCP tool named `mcp__*merge_pull_request` with `owner`, `repo` and `pull_number`
+    Mcp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +113,41 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
         "pr" => cli(call),
         _ if call.args.iter().any(|a| a == "api") => api(call),
         _ => None,
+    }
+}
+
+/// The merge an MCP tool call makes. `input` is the tool's arguments. Fields
+/// that are missing or invalid are `None`, so the merge is still reported.
+pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Merge {
+    let text = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
+    };
+    let number = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::Number(n) => n.as_u64().map(|n| n.to_string()),
+            serde_json::Value::String(s) => {
+                (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.clone())
+            }
+            _ => None,
+        })
+    };
+    let owner = text(&["owner"]);
+    let repo = text(&["repo"]);
+    Merge {
+        via: Via::Mcp,
+        pr: number(&["pull_number", "pullNumber"]),
+        repo: owner
+            .zip(repo)
+            .map(|(owner, repo)| format!("{owner}/{repo}")),
+        strategy: None,
+        auto: false,
+        admin: false,
+        delete_branch: false,
+        cd: None,
+        args: Vec::new(),
     }
 }
 

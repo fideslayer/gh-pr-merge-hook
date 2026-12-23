@@ -38,6 +38,73 @@ fn denies_a_merge() {
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
 }
 
+fn mcp(tool: &str, input: &str) -> (i32, String) {
+    hook(&format!(
+        r#"{{"hook_event_name":"PreToolUse","tool_name":"{tool}","tool_input":{input},"session_id":"s"}}"#
+    ))
+}
+
+#[test]
+fn denies_an_mcp_merge() {
+    let (code, out) = mcp(
+        "mcp__fideslayer__registry__merge_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":5}"#,
+    );
+    assert_eq!(code, 0);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains(r#"repo=Some(\"o/r\")"#), "{out}");
+}
+
+#[test]
+fn stays_silent_for_other_mcp_tools() {
+    let (_, out) = mcp(
+        "mcp__fideslayer__registry__get_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":5}"#,
+    );
+    assert_eq!(out, "");
+}
+
+#[test]
+fn reads_a_string_pull_number() {
+    let (_, out) = mcp(
+        "mcp__x__merge_pull_request",
+        r#"{"owner":"o","repo":"r","pull_number":"7"}"#,
+    );
+    assert!(out.contains(r#"pr=Some(\"7\")"#), "{out}");
+}
+
+#[test]
+fn reads_camel_case_pull_number() {
+    let (_, out) = mcp(
+        "mcp__github__merge_pull_request",
+        r#"{"owner":"o","repo":"r","pullNumber":9}"#,
+    );
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains(r#"pr=Some(\"9\")"#), "{out}");
+}
+
+#[test]
+fn denies_an_mcp_merge_with_missing_fields_as_none() {
+    let (_, out) = mcp("mcp__x__merge_pull_request", r#"{"owner":"o","repo":"r"}"#);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("pr=None"), "{out}");
+    let (_, out) = mcp("mcp__x__merge_pull_request", "{}");
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("pr=None repo=None"), "{out}");
+}
+
+#[test]
+fn rejects_a_non_integer_pull_number() {
+    for input in [
+        r#"{"owner":"o","repo":"r","pull_number":5.5}"#,
+        r#"{"owner":"o","repo":"r","pull_number":"abc"}"#,
+        r#"{"owner":"o","repo":"r","pull_number":-3}"#,
+    ] {
+        let (_, out) = mcp("mcp__x__merge_pull_request", input);
+        assert!(out.contains("pr=None"), "{input}: {out}");
+    }
+}
+
 #[test]
 fn stays_silent_for_other_commands() {
     assert_eq!(claude("ls"), (0, String::new()));

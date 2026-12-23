@@ -39,12 +39,20 @@ pub fn handle(
     event: &HookEvent,
     mut check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
 ) -> Option<HookResponse> {
-    if event.event != HookEventEvent::ToolBefore || event.tool.as_deref() != Some("bash") {
+    if event.event != HookEventEvent::ToolBefore {
         return None;
     }
-    let command = event.input.as_ref()?.get("command")?.as_str()?;
+    let merges = match event.tool.as_deref() {
+        Some("bash") => detect(event.input.as_ref()?.get("command")?.as_str()?),
+        Some(tool) if tool.starts_with("mcp__") && tool.ends_with("merge_pull_request") => {
+            vec![merge::mcp(
+                event.input.as_ref().unwrap_or(&serde_json::Map::new()),
+            )]
+        }
+        _ => return None,
+    };
     let mut verdict = None;
-    for merge in detect(command) {
+    for merge in merges {
         let response = catch_unwind(AssertUnwindSafe(|| check(&merge, event)))
             .unwrap_or_else(|_| HookResponse::block("The merge check crashed."));
         match response {
