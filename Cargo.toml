@@ -16,3 +16,8 @@ serde_json = "1.0.157"
 shlex = "2.0.1"
 tree-sitter = "0.27.3"
 tree-sitter-bash = "0.25.1"
+
+[lints.clippy]
+# Slicing a `str` by byte offset panics inside a UTF-8 character. A panic in a
+# hook lets the command it should have checked go through.
+string_slice = "deny"
