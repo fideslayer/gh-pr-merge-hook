@@ -7,11 +7,11 @@ use crate::shell::GhCall;
 pub enum Via {
     /// `gh pr merge`
     Cli,
-    /// `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`
+    /// `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge` or `.../ccr/auto_merge`
     Rest,
     /// `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`
     GraphQl,
-    /// An MCP tool named `mcp__*merge_pull_request` with `owner`, `repo` and `pull_number`
+    /// An MCP tool named `mcp__*merge_pull_request` or `mcp__*enable_pr_auto_merge` with `owner`, `repo` and `pull_number`
     Mcp,
 }
 
@@ -114,6 +114,12 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
         _ if call.args.iter().any(|a| a == "api") => api(call),
         _ => None,
     }
+}
+
+/// Is this MCP tool one that merges, now or later?
+pub(crate) fn is_mcp_merge(tool: &str) -> bool {
+    tool.starts_with("mcp__")
+        && (tool.ends_with("merge_pull_request") || tool.ends_with("enable_pr_auto_merge"))
 }
 
 /// The merge an MCP tool call makes. `input` is the tool's arguments. Fields
@@ -246,8 +252,13 @@ fn api(call: GhCall) -> Option<Merge> {
         (Via::GraphQl, None, None, auto)
     } else {
         let parts: Vec<&str> = path.split('/').collect();
-        let ["repos", owner, repo, "pulls", number, "merge"] = parts.as_slice() else {
-            return None;
+        let (owner, repo, number, auto) = match parts.as_slice() {
+            ["repos", owner, repo, "pulls", number, "merge"] => (owner, repo, number, false),
+            // Claude Code cloud sessions turn on auto-merge with this route.
+            ["repos", owner, repo, "pulls", number, "ccr", "auto_merge"] => {
+                (owner, repo, number, true)
+            }
+            _ => return None,
         };
         // Only PUT merges. GET asks whether the pull request is merged.
         let put = flags
@@ -257,7 +268,7 @@ fn api(call: GhCall) -> Option<Merge> {
             return None;
         }
         let repo = format!("{owner}/{repo}");
-        (Via::Rest, Some((*number).to_owned()), Some(repo), false)
+        (Via::Rest, Some((*number).to_owned()), Some(repo), auto)
     };
     let strategy = fields.iter().find_map(|f| match *f {
         "merge_method=merge" => Some(Strategy::Merge),

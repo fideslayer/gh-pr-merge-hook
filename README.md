@@ -29,14 +29,14 @@ Claude Code, in `settings.json`:
 Claude Code matches `matcher` as a regex against the tool name. MCP tools are
 named `mcp__<server>__<tool>`, so the matcher must allow the server part:
 
-- `Bash|mcp__.*merge_pull_request`: any server.
+- `Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)`: any server.
 - `mcp__github__merge_pull_request`: one server only.
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash|mcp__.*merge_pull_request", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
+      { "matcher": "Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
     ]
   }
 }
@@ -46,8 +46,11 @@ named `mcp__<server>__<tool>`, so the matcher must allow the server part:
 
 - `gh pr merge` with any selector and any flags.
 - `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`.
+- `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/ccr/auto_merge`, the
+  auto-merge route of Claude Code cloud sessions.
 - `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`.
-- An MCP tool whose name starts with `mcp__` and ends with `merge_pull_request`.
+- An MCP tool whose name starts with `mcp__` and ends with `merge_pull_request`
+  or `enable_pr_auto_merge`.
   It reads `owner`, `repo` and `pull_number` or `pullNumber` from its input.
   A missing or invalid value is `None` in the `Merge`, and your function still
   runs. Only digits count as a pull number.

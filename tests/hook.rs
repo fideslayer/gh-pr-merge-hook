@@ -115,3 +115,12 @@ fn blocks_an_unreadable_merge_only() {
     assert_eq!(hook("not json: gh pr merge").0, 2);
     assert_eq!(hook("not json").0, 0);
 }
+
+#[test]
+fn denies_an_mcp_auto_merge() {
+    let (_, out) = mcp(
+        "mcp__github__enable_pr_auto_merge",
+        r#"{"owner":"o","repo":"r","pullNumber":5}"#,
+    );
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+}

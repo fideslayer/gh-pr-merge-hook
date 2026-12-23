@@ -120,3 +120,12 @@ fn reports_the_details() {
         .collect();
     assert_eq!(prs, ["1", "2"]);
 }
+
+#[test]
+fn finds_the_cloud_session_auto_merge_route() {
+    let found = detect("gh api -X PUT repos/o/r/pulls/5/ccr/auto_merge");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].pr.as_deref(), Some("5"));
+    assert!(found[0].auto);
+    assert!(detect("gh api -X DELETE repos/o/r/pulls/5/ccr/auto_merge").is_empty());
+}

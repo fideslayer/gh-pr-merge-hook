@@ -1,6 +1,6 @@
 [package]
 name = "gh-pr-merge-hook"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Call a Rust function when an AI coding agent is about to merge a GitHub pull request"
 license-file = "LICENSE.md"

@@ -44,10 +44,10 @@ pub fn handle(
     }
     let merges = match event.tool.as_deref() {
         Some("bash") => detect(event.input.as_ref()?.get("command")?.as_str()?),
-        Some(tool) if tool.starts_with("mcp__") && tool.ends_with("merge_pull_request") => {
-            vec![merge::mcp(
-                event.input.as_ref().unwrap_or(&serde_json::Map::new()),
-            )]
+        Some(tool) if merge::is_mcp_merge(tool) => {
+            let mut merge = merge::mcp(event.input.as_ref().unwrap_or(&serde_json::Map::new()));
+            merge.auto = tool.ends_with("enable_pr_auto_merge");
+            vec![merge]
         }
         _ => return None,
     };
