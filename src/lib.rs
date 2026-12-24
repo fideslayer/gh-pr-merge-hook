@@ -18,7 +18,7 @@ mod error;
 mod merge;
 mod shell;
 
-use std::io::Read;
+use std::io::{Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 
@@ -102,9 +102,14 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
         }
         Some(response) => response,
     };
-    match polyhook::respond(&response) {
+    // A short answer stays in the stdout buffer, so only a flush shows that the
+    // write failed. An unwritten deny lets the command run.
+    let written = polyhook::respond(&response)
+        .map_err(|e| e.to_string())
+        .and_then(|()| std::io::stdout().flush().map_err(|e| e.to_string()));
+    match written {
         Ok(()) => ExitCode::SUCCESS,
-        Err(e) => report(&HookError::Respond(e.to_string())),
+        Err(cause) => report(&HookError::Respond(cause)),
     }
 }
 
