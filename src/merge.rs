@@ -87,7 +87,7 @@ impl Flags {
                 for (i, letter) in arg.char_indices().skip(1) {
                     let name = letter.to_string();
                     if takes_value.contains(&name.as_str()) {
-                        let attached = &arg[i + letter.len_utf8()..];
+                        let attached = arg.get(i + letter.len_utf8()..).unwrap_or_default();
                         let value = if attached.is_empty() {
                             args.next().cloned().unwrap_or_default()
                         } else {

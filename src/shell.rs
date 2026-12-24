@@ -59,7 +59,7 @@ fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
         match node.kind() {
             "command" => command(node, script, cd, calls),
             "heredoc_body" if feeds_shell(node.parent(), script) => {
-                scan(&script[node.byte_range()], cd, calls)
+                scan(text(node, script), cd, calls)
             }
             "herestring_redirect" if feeds_shell(Some(node), script) => {
                 if let Some(text) = node.named_child(0) {
@@ -76,8 +76,13 @@ fn scan(script: &str, cd: &mut Option<String>, calls: &mut Vec<GhCall>) {
 }
 
 fn unquote(node: Node, script: &str) -> String {
-    let text = &script[node.byte_range()];
+    let text = text(node, script);
     shlex::split(text).map_or_else(|| text.to_owned(), |parts| parts.join(" "))
+}
+
+/// The source of `node`, which was parsed from `script`.
+fn text<'a>(node: Node, script: &'a str) -> &'a str {
+    node.utf8_text(script.as_bytes()).unwrap_or_default()
 }
 
 fn basename(word: &str) -> &str {
