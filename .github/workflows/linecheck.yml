@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: linecheck-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   linecheck:
     runs-on: ubuntu-latest
