@@ -147,14 +147,14 @@ fn blocks_a_bash_event_with_no_string_command() {
             out.contains(r#""permissionDecision":"deny""#),
             "{input}: {out}"
         );
-        assert!(out.contains("cannot read the hook event"), "{input}: {out}");
+        assert!(out.contains("cannot check the command"), "{input}: {out}");
     }
     // No tool_input at all: the event has no input map.
     let (code, out) =
         hook(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"s"}"#);
     assert_eq!(code, 0);
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
-    assert!(out.contains("cannot read the hook event"), "{out}");
+    assert!(out.contains("cannot check the command"), "{out}");
 }
 
 #[test]

@@ -53,12 +53,13 @@ pub fn handle(
                 .and_then(|input| input.get("command"))
                 .and_then(|command| command.as_str())
             else {
-                // Blocked unchecked, as for any unreadable event that may merge.
-                let error = HookError::Unreadable {
-                    cause: "the hook event has no string `command`".to_owned(),
-                    may_merge: true,
-                };
-                return Some(HookResponse::block(&error.to_string()));
+                // Not a fault of the hook, so the message does not say so.
+                let message = format!(
+                    "cannot check the command: the hook event has no string `command`. The \
+                     command was blocked unchecked. If it is safe, {}.",
+                    error::REPORT
+                );
+                return Some(HookResponse::block(&message));
             };
             detect(command)
         }
