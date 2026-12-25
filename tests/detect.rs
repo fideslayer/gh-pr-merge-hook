@@ -142,7 +142,7 @@ fn finds_a_rest_merge_with_a_query_string() {
         assert_eq!(found.len(), 1, "{route}");
         assert_eq!(found[0].pr.as_deref(), Some("5"), "{route}");
         let squash = route.contains("merge_method=squash");
-        assert_eq!(found[0].strategy.is_some(), squash, "{route}");
+        assert_eq!(found[0].strategy, squash.then_some(Strategy::Squash), "{route}");
     }
 }
 
