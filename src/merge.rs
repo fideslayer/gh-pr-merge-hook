@@ -7,10 +7,12 @@ use crate::shell::GhCall;
 pub enum Via {
     /// `gh pr merge`
     Cli,
-    /// `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`
+    /// `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge` or `.../ccr/auto_merge`
     Rest,
     /// `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`
     GraphQl,
+    /// An MCP tool named `mcp__*merge_pull_request` or `mcp__*enable_pr_auto_merge` with `owner`, `repo` and `pull_number`
+    Mcp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,18 @@ pub enum Strategy {
     Merge,
     Squash,
     Rebase,
+}
+
+impl Strategy {
+    /// The strategy GitHub names `merge`, `squash` or `rebase`, in any case.
+    fn from_method(method: &str) -> Option<Self> {
+        match method.to_ascii_lowercase().as_str() {
+            "merge" => Some(Self::Merge),
+            "squash" => Some(Self::Squash),
+            "rebase" => Some(Self::Rebase),
+            _ => None,
+        }
+    }
 }
 
 /// One pull request merge that a command is about to perform.
@@ -73,7 +87,7 @@ impl Flags {
                 for (i, letter) in arg.char_indices().skip(1) {
                     let name = letter.to_string();
                     if takes_value.contains(&name.as_str()) {
-                        let attached = &arg[i + letter.len_utf8()..];
+                        let attached = arg.get(i + letter.len_utf8()..).unwrap_or_default();
                         let value = if attached.is_empty() {
                             args.next().cloned().unwrap_or_default()
                         } else {
@@ -111,6 +125,54 @@ pub(crate) fn parse(call: GhCall) -> Option<Merge> {
         "pr" => cli(call),
         _ if call.args.iter().any(|a| a == "api") => api(call),
         _ => None,
+    }
+}
+
+/// The MCP tools that merge, without their `mcp__<server>__` prefix.
+const MCP_MERGE_TOOLS: [&str; 2] = ["merge_pull_request", "enable_pr_auto_merge"];
+
+/// Is this MCP tool one that merges, now or later?
+pub(crate) fn is_mcp_merge(tool: &str) -> bool {
+    tool.starts_with("mcp__") && MCP_MERGE_TOOLS.iter().any(|name| tool.ends_with(name))
+}
+
+/// Can this text, which is not a readable event, name an MCP merge tool?
+pub(crate) fn mentions_mcp_merge(text: &str) -> bool {
+    text.contains("mcp__") && MCP_MERGE_TOOLS.iter().any(|name| text.contains(name))
+}
+
+/// The merge an MCP tool call makes. `input` is the tool's arguments. Fields
+/// that are missing or invalid are `None`, so the merge is still reported.
+pub(crate) fn mcp(input: &serde_json::Map<String, serde_json::Value>) -> Merge {
+    let text = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::String(s) => Some(s.clone()),
+            _ => None,
+        })
+    };
+    let number = |keys: &[&str]| {
+        keys.iter().find_map(|key| match input.get(*key)? {
+            serde_json::Value::Number(n) => n.as_u64().map(|n| n.to_string()),
+            serde_json::Value::String(s) => {
+                (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.clone())
+            }
+            _ => None,
+        })
+    };
+    let owner = text(&["owner"]);
+    let repo = text(&["repo"]);
+    Merge {
+        via: Via::Mcp,
+        pr: number(&["pull_number", "pullNumber"]),
+        repo: owner
+            .zip(repo)
+            .map(|(owner, repo)| format!("{owner}/{repo}")),
+        strategy: text(&["merge_method", "mergeMethod"]).and_then(|m| Strategy::from_method(&m)),
+        auto: false,
+        admin: false,
+        delete_branch: false,
+        cd: None,
+        args: Vec::new(),
     }
 }
 
@@ -208,9 +270,16 @@ fn api(call: GhCall) -> Option<Merge> {
         }
         (Via::GraphQl, None, None, auto)
     } else {
-        let parts: Vec<&str> = path.split('/').collect();
-        let ["repos", owner, repo, "pulls", number, "merge"] = parts.as_slice() else {
-            return None;
+        // GitHub takes a query string on these routes, so it is not part of the path.
+        let route = path.split(['?', '#']).next().unwrap_or(path);
+        let parts: Vec<&str> = route.split('/').collect();
+        let (owner, repo, number, auto) = match parts.as_slice() {
+            ["repos", owner, repo, "pulls", number, "merge"] => (owner, repo, number, false),
+            // Claude Code cloud sessions turn on auto-merge with this route.
+            ["repos", owner, repo, "pulls", number, "ccr", "auto_merge"] => {
+                (owner, repo, number, true)
+            }
+            _ => return None,
         };
         // Only PUT merges. GET asks whether the pull request is merged.
         let put = flags
@@ -220,14 +289,15 @@ fn api(call: GhCall) -> Option<Merge> {
             return None;
         }
         let repo = format!("{owner}/{repo}");
-        (Via::Rest, Some((*number).to_owned()), Some(repo), false)
+        (Via::Rest, Some((*number).to_owned()), Some(repo), auto)
     };
-    let strategy = fields.iter().find_map(|f| match *f {
-        "merge_method=merge" => Some(Strategy::Merge),
-        "merge_method=squash" => Some(Strategy::Squash),
-        "merge_method=rebase" => Some(Strategy::Rebase),
-        _ => None,
-    });
+    let query = endpoint.split_once('?').map_or("", |(_, query)| query);
+    let strategy = fields
+        .iter()
+        .copied()
+        .chain(query.split('&'))
+        .find_map(|f| f.strip_prefix("merge_method="))
+        .and_then(Strategy::from_method);
     Some(Merge {
         via,
         pr,
