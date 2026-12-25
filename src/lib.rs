@@ -36,7 +36,8 @@ pub fn detect(command: &str) -> Vec<Merge> {
 
 /// Run `check` for each merge in `event`. `None` means the event merges nothing.
 ///
-/// The first block wins. A panic in `check` blocks the merge.
+/// The first block wins. A panic in `check` blocks the merge. A Bash event whose
+/// `command` is neither a string nor an array of strings is blocked unchecked.
 pub fn handle(
     event: &HookEvent,
     mut check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
@@ -45,7 +46,19 @@ pub fn handle(
         return None;
     }
     let merges = match event.tool.as_deref() {
-        Some("bash") => detect(event.input.as_ref()?.get("command")?.as_str()?),
+        Some("bash") => {
+            let command = event
+                .input
+                .as_ref()
+                .and_then(|input| input.get("command"))
+                .and_then(bash_command);
+            let Some(command) = command else {
+                let message = "cannot check the command: the hook event has no usable `command`. \
+                               The command was blocked unchecked.";
+                return Some(HookResponse::block(message));
+            };
+            detect(&command)
+        }
         Some(tool) if merge::is_mcp_merge(tool) => {
             let mut merge = merge::mcp(event.input.as_ref().unwrap_or(&serde_json::Map::new()));
             merge.auto = tool.ends_with("enable_pr_auto_merge");
@@ -117,4 +130,23 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
 fn report(error: &HookError) -> ExitCode {
     eprintln!("gh-pr-merge-hook: {error}");
     ExitCode::from(if error.blocks() { 2 } else { 0 })
+}
+
+/// The command as one shell string. An array of words is quoted word by word, so a
+/// word that is itself a command, such as `gh pr merge 5`, is still read as one.
+fn bash_command(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(command) => Some(command.clone()),
+        serde_json::Value::Array(words) => words
+            .iter()
+            .map(|word| word.as_str().map(shell_quote))
+            .collect::<Option<Vec<_>>>()
+            .map(|words| words.join(" ")),
+        _ => None,
+    }
+}
+
+/// One word in single quotes, so the shell reads it as one word.
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
 }
