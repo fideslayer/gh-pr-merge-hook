@@ -291,7 +291,11 @@ fn api(call: GhCall) -> Option<Merge> {
         let repo = format!("{owner}/{repo}");
         (Via::Rest, Some((*number).to_owned()), Some(repo), auto)
     };
-    let query = endpoint.split_once('?').map_or("", |(_, query)| query);
+    // The fragment is never sent, so it must not stay in the query value.
+    let without_fragment = endpoint.split('#').next().unwrap_or(endpoint);
+    let query = without_fragment
+        .split_once('?')
+        .map_or("", |(_, query)| query);
     let strategy = fields
         .iter()
         .copied()
