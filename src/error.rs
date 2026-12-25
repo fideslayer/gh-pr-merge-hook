@@ -21,8 +21,6 @@ pub enum HookError {
     Respond(String),
     /// The merge check panicked.
     CheckCrashed,
-    /// A shell command could not be checked, so it was blocked unchecked.
-    Unchecked(&'static str),
 }
 
 impl HookError {
@@ -76,11 +74,6 @@ impl fmt::Display for HookError {
                 f,
                 "The merge check crashed, so the merge was blocked. This is a fault of the \
                  check, not of the command: report it to the owner of this hook."
-            ),
-            Self::Unchecked(reason) => write!(
-                f,
-                "cannot check the command: {reason}. The command was blocked unchecked. If it \
-                 is safe, {REPORT}."
             ),
         }
     }
