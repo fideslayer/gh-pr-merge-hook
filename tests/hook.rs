@@ -138,7 +138,7 @@ fn blocks_an_unreadable_mcp_merge() {
 
 #[test]
 fn blocks_a_bash_event_with_no_string_command() {
-    for input in [r#"{}"#, r#"{"command":5}"#] {
+    for input in [r#"{}"#, r#"{"command":5}"#, r#"{"command":[5]}"#] {
         let (code, out) = hook(&format!(
             r#"{{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{input},"session_id":"s"}}"#
         ));
@@ -179,4 +179,22 @@ fn blocks_when_the_answer_cannot_be_written() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2), "{err}");
     assert!(err.contains("cannot write the answer"), "{err}");
+}
+
+#[test]
+fn allows_a_bash_array_that_is_no_merge() {
+    let (code, out) = hook(
+        r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":["git","status"]},"session_id":"s"}"#,
+    );
+    assert_eq!(code, 0);
+    assert!(!out.contains("deny"), "{out}");
+}
+
+#[test]
+fn denies_a_bash_array_that_is_a_merge() {
+    let (code, out) = hook(
+        r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":["gh","pr","merge","5"]},"session_id":"s"}"#,
+    );
+    assert_eq!(code, 0);
+    assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
 }
