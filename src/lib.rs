@@ -53,13 +53,9 @@ pub fn handle(
                 .and_then(|input| input.get("command"))
                 .and_then(|command| command.as_str())
             else {
-                // Not a fault of the hook, so the message does not say so.
-                let message = format!(
-                    "cannot check the command: the hook event has no string `command`. The \
-                     command was blocked unchecked. If it is safe, {}.",
-                    error::REPORT
-                );
-                return Some(HookResponse::block(&message));
+                let message = "cannot check the command: the hook event has no string `command`. \
+                               The command was blocked unchecked.";
+                return Some(HookResponse::block(message));
             };
             detect(command)
         }

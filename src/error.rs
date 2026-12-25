@@ -6,8 +6,7 @@ use std::fmt;
 use crate::merge;
 
 /// Where to report a fault of the hook.
-pub(crate) const REPORT: &str =
-    "report it at https://github.com/fideslayer/gh-pr-merge-hook/issues";
+const REPORT: &str = "report it at https://github.com/fideslayer/gh-pr-merge-hook/issues";
 
 /// A failure of the hook itself. Its message is for the agent that ran it.
 #[derive(Debug)]
