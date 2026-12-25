@@ -135,3 +135,27 @@ fn blocks_an_unreadable_mcp_merge() {
     }
     assert_eq!(hook(r#"{"tool_name":"mcp__github__get_pull_request""#).0, 0);
 }
+
+#[test]
+fn blocks_when_the_answer_cannot_be_written() {
+    let mut child = Command::new(env!("CARGO"))
+        .args(["run", "--quiet", "--example", "block_merges"])
+        .env_remove("POLYHOOK_CALLER")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Close the read end first, so the hook cannot write its answer.
+    drop(child.stdout.take());
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"gh pr merge 5"},"session_id":"s"}"#)
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.contains("cannot write the answer"), "{err}");
+}
