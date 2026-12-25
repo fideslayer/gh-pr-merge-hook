@@ -132,13 +132,26 @@ fn finds_the_cloud_session_auto_merge_route() {
 
 #[test]
 fn finds_a_rest_merge_with_a_query_string() {
-    for route in ["merge?merge_method=squash", "ccr/auto_merge?x=1", "merge#x"] {
+    for route in [
+        "merge?merge_method=squash",
+        "merge?merge_method=squash#x",
+        "ccr/auto_merge?x=1",
+        "merge#x",
+    ] {
         let found = detect(&format!("gh api -X PUT 'repos/o/r/pulls/5/{route}'"));
         assert_eq!(found.len(), 1, "{route}");
         assert_eq!(found[0].pr.as_deref(), Some("5"), "{route}");
         let squash = route.contains("merge_method=squash");
-        assert_eq!(found[0].strategy.is_some(), squash, "{route}");
+        assert_eq!(
+            found[0].strategy,
+            squash.then_some(Strategy::Squash),
+            "{route}"
+        );
     }
+    // The fragment starts before the query, so GitHub receives no query at all.
+    let found = detect("gh api -X PUT 'repos/o/r/pulls/5/merge#x?merge_method=squash'");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].strategy, None);
 }
 
 #[test]
