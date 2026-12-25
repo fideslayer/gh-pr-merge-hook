@@ -154,6 +154,7 @@ fn blocks_a_bash_event_with_no_string_command() {
         hook(r#"{"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"s"}"#);
     assert_eq!(code, 0);
     assert!(out.contains(r#""permissionDecision":"deny""#), "{out}");
+    assert!(out.contains("cannot read the hook event"), "{out}");
 }
 
 #[test]
