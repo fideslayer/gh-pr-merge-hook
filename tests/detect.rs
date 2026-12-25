@@ -148,6 +148,10 @@ fn finds_a_rest_merge_with_a_query_string() {
             "{route}"
         );
     }
+    // The fragment starts before the query, so GitHub receives no query at all.
+    let found = detect("gh api -X PUT 'repos/o/r/pulls/5/merge#x?merge_method=squash'");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].strategy, None);
 }
 
 #[test]
