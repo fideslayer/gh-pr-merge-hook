@@ -10,7 +10,7 @@ The library only detects the merge. Your function decides what happens.
 
 ```toml
 [dependencies]
-gh-pr-merge-hook = { git = "https://github.com/fideslayer/gh-pr-merge-hook", tag = "v0.1.0" }
+gh-pr-merge-hook = { git = "https://github.com/fideslayer/gh-pr-merge-hook", tag = "v0.3.0" }
 ```
 
 ```rust
@@ -23,14 +23,23 @@ fn main() -> std::process::ExitCode {
 }
 ```
 
-Register the binary as a pre-tool hook for shell commands. For Claude Code, in
-`settings.json`:
+Register the binary as a pre-tool hook for shell commands and MCP tools. For
+Claude Code, in `settings.json`:
+
+Claude Code matches `matcher` as a regex against the tool name. MCP tools are
+named `mcp__<server>__<tool>`, so the matcher must allow the server part:
+
+- `Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)`: any server.
+- `Bash|mcp__github__(merge_pull_request|enable_pr_auto_merge)`: one server only.
+
+Upgrading from an older version? Update your matcher: one without
+`enable_pr_auto_merge` never runs the hook for that tool.
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
-      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
+      { "matcher": "Bash|mcp__.*(merge_pull_request|enable_pr_auto_merge)", "hooks": [{ "type": "command", "command": "/path/to/your-hook" }] }
     ]
   }
 }
@@ -40,7 +49,14 @@ Register the binary as a pre-tool hook for shell commands. For Claude Code, in
 
 - `gh pr merge` with any selector and any flags.
 - `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/merge`.
+- `gh api -X PUT repos/{owner}/{repo}/pulls/{number}/ccr/auto_merge`, the
+  auto-merge route of Claude Code cloud sessions.
 - `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`.
+- An MCP tool whose name starts with `mcp__` and ends with `merge_pull_request`
+  or `enable_pr_auto_merge`.
+  It reads `owner`, `repo` and `pull_number` or `pullNumber` from its input.
+  A missing or invalid value is `None` in the `Merge`, and your function still
+  runs. Only digits count as a pull number.
 - The same inside chains, pipes, substitutions, `bash -c`, `eval`, `ssh`, shell
   heredocs and herestrings, text piped to a shell, and prefixes such as `sudo`,
   `env`, `timeout`, `xargs`, `nix-shell` and `rtk`.
@@ -53,6 +69,9 @@ Register the binary as a pre-tool hook for shell commands. For Claude Code, in
   Claude Code, Codex, Pi and dsh, so the agent's own permission prompt stays.
 - Several merges in one command: your function runs for each. The first block wins.
 - Your function panics: the merge is blocked.
+- A Bash event whose `command` is neither a string nor an array of strings:
+  blocked unchecked, with a message that says so. An array is checked as its
+  words, each quoted.
 
 ## Limits
 
