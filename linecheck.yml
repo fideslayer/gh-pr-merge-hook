@@ -1,6 +1,24 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/tupe12334/linecheck/main/schema/linecheck.schema.json
 rules:
-  - pattern: "**/*.{rs,md,yml,toml}"
+  - pattern: "**/*.rs"
+    error: 100
+  - pattern: "**/*.ts"
+    error: 100
+  - pattern: "**/*.js"
+    error: 100
+  - pattern: "**/*.py"
+    error: 100
+  - pattern: "**/*.sh"
+    error: 100
+  - pattern: "**/*.css"
+    error: 100
+  - pattern: "**/*.md"
+    warn: 200
+    error: 400
+  - pattern: "**/*.yml"
+    warn: 200
+    error: 400
+  - pattern: "**/*.toml"
     warn: 200
     error: 400
 
