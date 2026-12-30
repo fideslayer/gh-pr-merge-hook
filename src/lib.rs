@@ -68,8 +68,20 @@ pub fn handle(
     };
     let mut verdict = None;
     for merge in merges {
-        let response = catch_unwind(AssertUnwindSafe(|| check(&merge, event)))
-            .unwrap_or_else(|_| HookResponse::block(&HookError::CheckCrashed.to_string()));
+        let response =
+            catch_unwind(AssertUnwindSafe(|| check(&merge, event))).unwrap_or_else(|payload| {
+                // shortcut: only `&str` and `String` panic messages are read, other payloads show no cause.
+                let cause = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+                let text = HookError::CheckCrashed.to_string();
+                let text = match cause {
+                    Some(cause) => format!("{text} Cause: {cause}"),
+                    None => text,
+                };
+                HookResponse::block(&text)
+            });
         match response {
             HookResponse::BlockResponse(_) => return Some(response),
             HookResponse::ApproveResponse(_) if verdict.is_some() => {}
