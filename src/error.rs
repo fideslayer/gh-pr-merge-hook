@@ -87,7 +87,7 @@ impl fmt::Display for HookError {
                 )?;
                 match cause {
                     Some(cause) => write!(f, " Cause: {cause}"),
-                    None => Ok(()),
+                    None => write!(f, " The panic payload is not text, so it has no cause."),
                 }
             }
         }

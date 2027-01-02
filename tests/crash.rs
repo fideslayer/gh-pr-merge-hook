@@ -25,3 +25,13 @@ fn a_formatted_panic_message_is_the_cause() {
     let text = block_text(|_, _| panic!("code {}", 7));
     assert!(text.ends_with("Cause: code 7"), "{text}");
 }
+
+#[test]
+fn a_panic_payload_that_is_not_text_says_so() {
+    let text = block_text(|_, _| std::panic::panic_any(7_u32));
+    assert!(text.contains("crashed"), "{text}");
+    assert!(
+        text.ends_with("The panic payload is not text, so it has no cause."),
+        "{text}"
+    );
+}
