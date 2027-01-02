@@ -87,17 +87,15 @@ fn handle_body(
     for merge in merges {
         let response =
             catch_unwind(AssertUnwindSafe(|| check(&merge, event))).unwrap_or_else(|payload| {
-                // shortcut: only `&str` and `String` panic messages are read, other payloads show no cause.
                 let cause = payload
                     .downcast_ref::<&str>()
                     .copied()
                     .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-                let text = error::crashed(report_url);
-                let text = match cause {
-                    Some(cause) => format!("{text} Cause: {cause}"),
-                    None => text,
+                let error = HookError::CheckCrashed {
+                    cause: cause.map(str::to_string),
+                    report_url: report_url.map(str::to_string),
                 };
-                HookResponse::block(&text)
+                HookResponse::block(&error.to_string())
             });
         match response {
             HookResponse::BlockResponse(_) => return Some(response),
