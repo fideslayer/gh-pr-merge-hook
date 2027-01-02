@@ -40,6 +40,23 @@ pub fn detect(command: &str) -> Vec<Merge> {
 /// `command` is neither a string nor an array of strings is blocked unchecked.
 pub fn handle(
     event: &HookEvent,
+    check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
+) -> Option<HookResponse> {
+    handle_body(None, event, check)
+}
+
+/// Like [`handle`], and a panic in `check` names `report_url` as where to report it.
+pub fn handle_with_report(
+    report_url: &str,
+    event: &HookEvent,
+    check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
+) -> Option<HookResponse> {
+    handle_body(Some(report_url), event, check)
+}
+
+fn handle_body(
+    report_url: Option<&str>,
+    event: &HookEvent,
     mut check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
 ) -> Option<HookResponse> {
     if event.event != HookEventEvent::ToolBefore {
@@ -75,7 +92,7 @@ pub fn handle(
                     .downcast_ref::<&str>()
                     .copied()
                     .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-                let text = HookError::CheckCrashed.to_string();
+                let text = error::crashed(report_url);
                 let text = match cause {
                     Some(cause) => format!("{text} Cause: {cause}"),
                     None => text,
@@ -93,6 +110,21 @@ pub fn handle(
 
 /// The whole hook binary: read stdin, call `check` for each merge, answer.
 pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
+    run_body(None, check)
+}
+
+/// Like [`run`], and a panic in `check` names `report_url` as where to report it.
+pub fn run_with_report(
+    report_url: &str,
+    check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
+) -> ExitCode {
+    run_body(Some(report_url), check)
+}
+
+fn run_body(
+    report_url: Option<&str>,
+    check: impl FnMut(&Merge, &HookEvent) -> HookResponse,
+) -> ExitCode {
     let mut raw = Vec::new();
     let event = std::io::stdin()
         .read_to_end(&mut raw)
@@ -108,7 +140,7 @@ pub fn run(check: impl FnMut(&Merge, &HookEvent) -> HookResponse) -> ExitCode {
         }
     };
 
-    let response = match handle(&event, check) {
+    let response = match handle_body(report_url, &event, check) {
         None | Some(HookResponse::ApproveResponse(_)) => {
             // polyhook turns "approve" into permissionDecision "allow" for
             // these callers, which skips the user's permission prompt. Silence

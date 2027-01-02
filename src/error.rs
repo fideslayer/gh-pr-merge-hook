@@ -70,13 +70,21 @@ impl fmt::Display for HookError {
                 "cannot write the answer: {cause}. The command was blocked. Run it again, and \
                  if it fails again, {REPORT}."
             ),
-            Self::CheckCrashed => write!(
-                f,
-                "The merge check crashed, so the merge was blocked. This is a fault of the \
-                 check, not of the command: report it to the owner of this hook."
-            ),
+            Self::CheckCrashed => f.write_str(&crashed(None)),
         }
     }
 }
 
 impl std::error::Error for HookError {}
+
+/// The block text for a crashed check. `report_url` is where the caller reports it.
+pub(crate) fn crashed(report_url: Option<&str>) -> String {
+    let ending = match report_url {
+        Some(url) => format!("report it at {url}"),
+        None => "report it in the repository of the program that runs this hook.".to_string(),
+    };
+    format!(
+        "The merge check crashed, so the merge was blocked. This is a fault of the check, not \
+         of the command: {ending}"
+    )
+}
