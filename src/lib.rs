@@ -85,8 +85,18 @@ fn handle_body(
     };
     let mut verdict = None;
     for merge in merges {
-        let response = catch_unwind(AssertUnwindSafe(|| check(&merge, event)))
-            .unwrap_or_else(|_| HookResponse::block(&error::crashed(report_url)));
+        let response =
+            catch_unwind(AssertUnwindSafe(|| check(&merge, event))).unwrap_or_else(|payload| {
+                let cause = payload
+                    .downcast_ref::<&str>()
+                    .copied()
+                    .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
+                let error = HookError::CheckCrashed {
+                    cause: cause.map(str::to_string),
+                    report_url: report_url.map(str::to_string),
+                };
+                HookResponse::block(&error.to_string())
+            });
         match response {
             HookResponse::BlockResponse(_) => return Some(response),
             HookResponse::ApproveResponse(_) if verdict.is_some() => {}

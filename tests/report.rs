@@ -38,7 +38,7 @@ fn text_holds_the_caller_url() {
     );
     let message = block_message(response);
     assert!(
-        message.ends_with("report it at https://example.com/acme/tool/issues"),
+        message.contains("report it at https://example.com/acme/tool/issues"),
         "{message}"
     );
 }
@@ -48,7 +48,7 @@ fn without_url_it_names_the_program() {
     let response = handle(&merge_event(), |_, _| panic!("boom"));
     let message = block_message(response);
     assert!(
-        message.ends_with("report it in the repository of the program that runs this hook."),
+        message.contains("report it in the repository of the program that runs this hook."),
         "{message}"
     );
     assert!(
