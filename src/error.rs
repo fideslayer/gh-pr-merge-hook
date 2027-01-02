@@ -86,7 +86,7 @@ impl fmt::Display for HookError {
                      check, not of the command: {ending}"
                 )?;
                 match cause {
-                    Some(cause) => write!(f, " Cause: {cause}"),
+                    Some(cause) => write!(f, " Cause: {}", shown_cause(cause)),
                     None => write!(f, " The panic payload is not text, so it has no cause."),
                 }
             }
@@ -95,3 +95,24 @@ impl fmt::Display for HookError {
 }
 
 impl std::error::Error for HookError {}
+
+/// The cause for the agent: URLs and token-like words redacted, at most 200 characters.
+fn shown_cause(cause: &str) -> String {
+    let words: Vec<&str> = cause
+        .split_whitespace()
+        .map(|word| {
+            let token_like = word.len() >= 20
+                && word
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-_.=+/:".contains(c));
+            if word.contains("://") {
+                "[url]"
+            } else if token_like {
+                "[redacted]"
+            } else {
+                word
+            }
+        })
+        .collect();
+    words.join(" ").chars().take(200).collect()
+}

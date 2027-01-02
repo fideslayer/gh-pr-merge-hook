@@ -35,3 +35,21 @@ fn a_panic_payload_that_is_not_text_says_so() {
         "{text}"
     );
 }
+
+#[test]
+fn a_cause_redacts_urls_and_tokens() {
+    let text = block_text(|_, _| {
+        panic!("auth ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa failed at https://api.example.com/x")
+    });
+    assert!(
+        text.ends_with("Cause: auth [redacted] failed at [url]"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_cause_is_at_most_200_characters() {
+    let text = block_text(|_, _| panic!("{}", "word ".repeat(100)));
+    let cause = text.split("Cause: ").nth(1).unwrap();
+    assert_eq!(cause.chars().count(), 200, "{text}");
+}
