@@ -81,10 +81,10 @@ impl std::error::Error for HookError {}
 pub(crate) fn crashed(report_url: Option<&str>) -> String {
     let ending = match report_url {
         Some(url) => format!("report it at {url}"),
-        None => "report it in the repository of the program that runs this hook".to_string(),
+        None => "report it in the repository of the program that runs this hook.".to_string(),
     };
     format!(
         "The merge check crashed, so the merge was blocked. This is a fault of the check, not \
-         of the command: {ending}."
+         of the command: {ending}"
     )
 }

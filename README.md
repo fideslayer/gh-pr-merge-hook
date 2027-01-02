@@ -68,7 +68,7 @@ Upgrading from an older version? Update your matcher: one without
 - No merge in the event, or your function approves: the hook writes nothing for
   Claude Code, Codex, Pi and dsh, so the agent's own permission prompt stays.
 - Several merges in one command: your function runs for each. The first block wins.
-- Your function panics: the merge is blocked. `run_with_report` names your repository's issue URL in that message.
+- Your function panics: the merge is blocked. `run_with_report` names your repository's issue URL in that message; `run` names the program's repository instead.
 - A Bash event whose `command` is neither a string nor an array of strings:
   blocked unchecked, with a message that says so. An array is checked as its
   words, each quoted.

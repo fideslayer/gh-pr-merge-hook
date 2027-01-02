@@ -38,7 +38,7 @@ fn text_holds_the_caller_url() {
     );
     let message = block_message(response);
     assert!(
-        message.ends_with("report it at https://example.com/acme/tool/issues."),
+        message.ends_with("report it at https://example.com/acme/tool/issues"),
         "{message}"
     );
 }
